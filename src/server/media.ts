@@ -30,6 +30,7 @@ import { Prisma } from '@prisma/client';
 import { ApiError } from './http';
 import { processImage } from './image-pipeline';
 import { NotYourListingError } from './listings';
+import { NotYourRoommatePostError, MAX_PHOTOS_PER_ROOMMATE_POST } from './roommate';
 import {
   assertSafeStorageRef,
   assertUploadableStorage,
@@ -41,6 +42,10 @@ import {
  * every room a tenant decides from, and the cap keeps one account from
  * filling the bucket. */
 export const MAX_PHOTOS_PER_LISTING = 12;
+
+/** Roommate posts share the same gallery ceiling (re-exported from the
+ * roommate service so the two modules cannot drift). */
+export { MAX_PHOTOS_PER_ROOMMATE_POST, MIN_PHOTOS_OFFERING_POST } from './roommate';
 
 export class MediaWindowClosedError extends Error {
   constructor() {
@@ -462,6 +467,188 @@ export async function uploadListerMedia(params: {
   });
 }
 
+// ── Upload (roommate-post path — poster's own images) ─────────────────
+
+/**
+ * Attaches the poster's own photograph to their OWN roommate post through
+ * the same content rules and the same transactional rows+bytes contract as
+ * every other upload path (magic-byte sniff, size cap, declared-MIME
+ * cross-check, pixel-bomb guard, EXIF-stripped renditions, compensation).
+ *
+ * ── Why a roommate photo is its own row, never a ListingPhoto ──
+ * Provenance is the media system's honesty contract: a ListingPhoto row
+ * asserts officer / lister / fixture sourcing for a VERIFIED listing, and a
+ * roommate post is none of those things. A dedicated row keeps roommate
+ * imagery out of the listing gallery's provenance vocabulary forever.
+ *
+ * ── Window ──
+ * Photographs attach while the post is draft / rejected / pending review /
+ * published - the poster finishes a gallery at any editable stage. Closed
+ * and removed posts are frozen.
+ */
+export async function uploadRoommatePostMedia(params: {
+  postId: string;
+  actorPartyId: string;
+  bytes: Uint8Array;
+  declaredMime: string | null;
+  caption?: string;
+}): Promise<UploadedMediaResult> {
+  assertUploadableStorage();
+  assertMediaSize(params.bytes.length);
+  const sniffed = sniffImageType(params.bytes);
+  if (!sniffed) {
+    throw new ApiError(415, 'MEDIA_TYPE_NOT_ACCEPTED', 'only JPEG, PNG and WebP photographs are accepted');
+  }
+  assertDeclaredMimeMatches(params.declaredMime, sniffed.mime);
+  // Decode-and-derive BEFORE any ownership check touches storage: a corrupt
+  // or pixel-bomb image is refused without side effects.
+  const processed = await processImage(params.bytes);
+
+  const post = await db.roommatePost.findUnique({
+    where: { id: params.postId },
+    select: { id: true, posterPartyId: true, state: true },
+  });
+  if (!post) throw new ApiError(404, 'ROOMMATE_POST_NOT_FOUND', 'roommate post not found');
+  if (post.posterPartyId !== params.actorPartyId) {
+    throw new NotYourRoommatePostError();
+  }
+  if (post.state === 'closed' || post.state === 'removed') {
+    throw new ApiError(409, 'MEDIA_WINDOW_CLOSED', 'a closed post no longer accepts photographs');
+  }
+  const photoCount = await db.roommatePostPhoto.count({ where: { postId: post.id } });
+  if (photoCount >= MAX_PHOTOS_PER_ROOMMATE_POST) {
+    throw new ApiError(409, 'PHOTO_LIMIT_REACHED', `a post carries at most ${MAX_PHOTOS_PER_ROOMMATE_POST} photographs`);
+  }
+
+  return storeAssetWithRows<UploadedMediaResult>({
+    baseDir: `roommate/${post.id}`,
+    actorPartyId: params.actorPartyId,
+    sniffed,
+    bytes: params.bytes,
+    processed,
+    commit: async (tx, assetId) => {
+      const last = await tx.roommatePostPhoto.findFirst({
+        where: { postId: post.id },
+        orderBy: { sortOrder: 'desc' },
+        select: { sortOrder: true },
+      });
+      const photo = await tx.roommatePostPhoto.create({
+        data: {
+          postId: post.id,
+          mediaAssetId: assetId,
+          sortOrder: (last?.sortOrder ?? 0) + 1,
+        },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorPartyId: params.actorPartyId,
+          eventType: 'roommate_photo_uploaded',
+          subjectRef: assetId,
+          payload: {
+            postId: post.id,
+            byteSize: params.bytes.length,
+            mimeType: sniffed.mime,
+            originalDimensions: { width: processed.width, height: processed.height },
+            variants: processed.variants.map((v) => ({ variant: v.variant, byteSize: v.byteSize })),
+            processingMs: processed.processingMs,
+          },
+          occurredAt: new Date(),
+        },
+      });
+      return {
+        mediaAssetId: assetId,
+        listingPhotoId: null,
+        sortOrder: photo.sortOrder,
+        mimeType: sniffed.mime,
+        byteSize: params.bytes.length,
+        variants: processed.variants.map((v) => ({
+          variant: v.variant,
+          width: v.width,
+          height: v.height,
+          byteSize: v.byteSize,
+        })),
+        originalWidth: processed.width,
+        originalHeight: processed.height,
+        processingMs: processed.processingMs,
+      };
+    },
+  });
+}
+
+/**
+ * Removes ONE photograph from the poster's OWN roommate post: the photo row,
+ * the asset row and the stored bytes together. The asset must belong to THIS
+ * post - ownership of a post is never ownership of an arbitrary asset id.
+ */
+export async function deleteRoommatePostPhoto(params: {
+  postId: string;
+  actorPartyId: string;
+  mediaAssetId: string;
+}): Promise<{ removed: true }> {
+  const post = await db.roommatePost.findUnique({
+    where: { id: params.postId },
+    select: { id: true, posterPartyId: true, state: true },
+  });
+  if (!post) throw new ApiError(404, 'ROOMMATE_POST_NOT_FOUND', 'roommate post not found');
+  if (post.posterPartyId !== params.actorPartyId) throw new NotYourRoommatePostError();
+  if (post.state === 'closed' || post.state === 'removed') {
+    throw new ApiError(409, 'MEDIA_WINDOW_CLOSED', 'a closed post no longer changes photographs');
+  }
+
+  const photo = await db.roommatePostPhoto.findUnique({
+    where: { mediaAssetId: params.mediaAssetId },
+    select: { postId: true, mediaAssetId: true, mediaAsset: { select: { id: true, storageRef: true, variants: { select: { storageRef: true } } } } },
+  });
+  if (!photo || photo.postId !== post.id) {
+    throw new ApiError(404, 'MEDIA_NOT_FOUND', 'that photograph is not on this post');
+  }
+  for (const ref of [photo.mediaAsset.storageRef, ...photo.mediaAsset.variants.map((v) => v.storageRef)]) {
+    assertSafeStorageRef(ref);
+  }
+  const { provider } = mediaStorage();
+
+  await db.$transaction(async (tx) => {
+    await tx.roommatePostPhoto.delete({ where: { mediaAssetId: photo.mediaAssetId } });
+    await tx.mediaAsset.delete({ where: { id: photo.mediaAssetId } });
+    await tx.auditEvent.create({
+      data: {
+        actorPartyId: params.actorPartyId,
+        eventType: 'roommate_photo_deleted',
+        subjectRef: photo.mediaAssetId,
+        payload: { postId: post.id },
+        occurredAt: new Date(),
+      },
+    });
+  });
+  await Promise.allSettled([
+    provider.delete(photo.mediaAsset.storageRef),
+    ...photo.mediaAsset.variants.map((v) => provider.delete(v.storageRef)),
+  ]);
+  return { removed: true };
+}
+
+/** Best-effort byte cleanup for the post-deletion path (the ROWS were
+ * already removed in that transaction). A lingering object is inert - the
+ * private store never serves an unnamed key - so failures resolve, not
+ * throw. */
+export async function deleteRoommateMediaAssets(mediaAssetIds: string[]): Promise<void> {
+  if (mediaAssetIds.length === 0) return;
+  const assets = await db.mediaAsset.findMany({
+    where: { id: { in: mediaAssetIds } },
+    select: { storageRef: true, variants: { select: { storageRef: true } } },
+  });
+  if (assets.length === 0) return;
+  for (const asset of assets) {
+    for (const ref of [asset.storageRef, ...asset.variants.map((v) => v.storageRef)]) {
+      assertSafeStorageRef(ref);
+    }
+  }
+  const { provider } = mediaStorage();
+  await Promise.allSettled(
+    assets.flatMap((a) => [provider.delete(a.storageRef), ...a.variants.map((v) => provider.delete(v.storageRef))]),
+  );
+}
+
 // ── Visibility ──────────────────────────────────────────────────────────────
 
 export type MediaAccess = { allowed: boolean; publiclyReadable: boolean };
@@ -496,6 +683,18 @@ export async function resolveMediaAccess(
 
   const onLiveListing = references.some((r) => r.listing.publicationState === 'live');
   if (onLiveListing) return { allowed: true, publiclyReadable: true };
+
+  // Roommate photography: public while it decorates a PUBLISHED post - the
+  // same rule a live listing follows. Unpublished roommate imagery falls
+  // through to the uploader / staff checks below (the poster is always the
+  // uploader, so their own access is already covered).
+  const roommateRefs = await db.roommatePostPhoto.findMany({
+    where: { mediaAssetId },
+    select: { post: { select: { state: true, posterPartyId: true } } },
+  });
+  if (roommateRefs.some((r) => r.post.state === 'published')) {
+    return { allowed: true, publiclyReadable: true };
+  }
 
   if (!session) return { allowed: false, publiclyReadable: false };
   const isStaff = session.role === 'admin' || session.role === 'foo';

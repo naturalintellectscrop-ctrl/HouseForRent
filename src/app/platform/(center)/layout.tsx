@@ -80,12 +80,28 @@ export default async function PlatformLayout({
     openKyc = null;
   }
 
+  // Roommate review queue: submitted posts awaiting a moderation decision,
+  // plus open suspicious-post reports. Same degrade-to-null contract as the
+  // figures above (a rig without the roommate tables must not break the
+  // chrome).
+  let openRoommate: number | null = null;
+  try {
+    const [pending, reports] = await Promise.all([
+      db.roommatePost.count({ where: { state: 'pending_review' } }),
+      db.roommatePostReport.count({ where: { state: 'open' } }),
+    ]);
+    openRoommate = pending + reports;
+  } catch {
+    openRoommate = null;
+  }
+
   const platform: ShellNavGroup = {
     label: 'Platform',
     items: [
       { href: '/platform', label: 'Overview', icon: 'chart' },
       { href: '/platform/approvals', label: 'Approvals', icon: 'users', count: pendingApplications },
       { href: '/platform/kyc', label: 'Landlord verification', icon: 'shield', count: openKyc },
+      { href: '/platform/roommates', label: 'Roommate review', icon: 'users', count: openRoommate },
       { href: '/platform/users', label: 'Users', icon: 'user' },
       { href: '/platform/listings', label: 'Listings', icon: 'home' },
       { href: '/platform/transactions', label: 'Transactions', icon: 'coins' },

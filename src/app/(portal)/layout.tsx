@@ -33,6 +33,7 @@ const LANDLORD_NAV: ShellNavGroup[] = [
   {
     label: 'Account',
     items: [
+      { href: '/account/roommate', label: 'Roommate', icon: 'users' },
       { href: '/landlord/security', label: 'Security', icon: 'lock' },
       { href: '/properties', label: 'Browse homes', icon: 'search' },
     ],
@@ -52,6 +53,7 @@ const TENANT_NAV: ShellNavGroup[] = [
   {
     label: 'Account',
     items: [
+      { href: '/account/roommate', label: 'Roommate', icon: 'users' },
       { href: '/account/security', label: 'Security', icon: 'lock' },
       { href: '/properties', label: 'Browse homes', icon: 'search' },
     ],

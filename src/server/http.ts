@@ -86,6 +86,12 @@ export function jsonError(err: unknown): NextResponse {
     MediaReferencedByLiveListingError: { status: 409, code: 'MEDIA_ON_LIVE_LISTING' },
     MediaStoreUnavailableError: { status: 503, code: 'MEDIA_STORE_UNAVAILABLE' },
     MediaStoreError: { status: 502, code: 'MEDIA_STORE_FAILED' },
+    RoommatePostNotFoundError: { status: 404, code: 'ROOMMATE_POST_NOT_FOUND' },
+    NotYourRoommatePostError: { status: 403, code: 'NOT_YOUR_ROOMMATE_POST' },
+    RoommatePostStateError: { status: 409, code: 'ROOMMATE_POST_STATE' },
+    RoommateInterestNotFoundError: { status: 404, code: 'ROOMMATE_INTEREST_NOT_FOUND' },
+    NotYourRoommateInterestError: { status: 403, code: 'NOT_YOUR_ROOMMATE_INTEREST' },
+    RoommateReportNotFoundError: { status: 404, code: 'ROOMMATE_REPORT_NOT_FOUND' },
   };
   const name = err instanceof Error ? err.name : '';
   const mapped = map[name];

@@ -4,6 +4,7 @@ import { isSignedIn, currentRole, homeFor } from '@/lib/session';
 
 const NAV = [
   { href: '/properties', label: 'Find a home' },
+  { href: '/roommates', label: 'Need a roommate' },
   { href: '/for-landlords', label: 'For landlords' },
   { href: '/how-it-works', label: 'How it works' },
   { href: '/about', label: 'About' },
@@ -155,6 +156,7 @@ export function SiteFooter() {
           <div className="foot-col">
             <h3>Tenants</h3>
             <Link href="/properties">Browse homes</Link>
+            <Link href="/roommates">Need a roommate</Link>
             <Link href="/areas">Areas we cover</Link>
             <Link href="/how-it-works">How it works</Link>
             <Link href="/register?role=tenant">Create an account</Link>

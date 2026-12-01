@@ -149,6 +149,14 @@ model Party {
   /// worklog Task 26. Touches no pre-existing table.
   savedListings SavedListing[]
 
+  /// Roommate posts (additive, 2026-11): posts this party made, enquiries
+  /// they expressed, reports they filed, and moderation decisions they took.
+  roommatePosts         RoommatePost[]       @relation("RoommatePoster")
+  roommateInterests     RoommateInterest[]   @relation("RoommateInterested")
+  roommateReportsFiled  RoommatePostReport[] @relation("RoommateReporter")
+  roommatePostReviews   RoommatePost[]       @relation("RoommatePostReviewer")
+  roommateReportReviews RoommatePostReport[] @relation("RoommateReportReviewer")
+
   @@map("party")
 }
 
@@ -438,6 +446,9 @@ model Neighbourhood {
 
   properties Property[]
 
+  /// Roommate posts located here (additive, 2026-11).
+  roommatePosts RoommatePost[]
+
   @@map("neighbourhood")
 }
 
@@ -527,24 +538,24 @@ enum AvailabilityStatus {
 }
 
 model Listing {
-  id                      String                   @id @default(uuid())
-  propertyId              String                   @map("property_id")
-  monthlyRent             BigInt                   @map("monthly_rent")
-  requiredMonthsUpfront   Int                      @map("required_months_upfront")
-  depositAmount           BigInt                   @map("deposit_amount")
+  id                        String                   @id @default(uuid())
+  propertyId                String                   @map("property_id")
+  monthlyRent               BigInt                   @map("monthly_rent")
+  requiredMonthsUpfront     Int                      @map("required_months_upfront")
+  depositAmount             BigInt                   @map("deposit_amount")
   /// Recorded mutual agreement between landlord and tenant for advance rent
   /// ABOVE THREE MONTHS (approved policy 2026-10-30). Free-text reference or
   /// evidence id; terms > 3 months are refused without it, and the reference
   /// is snapshotted onto any deal signed against these terms.
-  advanceMutualAgreementRef String?                @map("advance_mutual_agreement_ref")
-  tier                    ListingTier              @default(standard)
-  publicationState        PublicationState         @default(draft) @map("publication_state")
-  verificationState       ListingVerificationState @default(unverified) @map("verification_state")
-  availabilityStatus      AvailabilityStatus       @default(available) @map("availability_status")
-  availabilityConfirmedAt DateTime?                @map("availability_confirmed_at")
-  descriptionText         String?                  @map("description_text")
-  createdAt               DateTime                 @default(now()) @map("created_at")
-  updatedAt               DateTime                 @updatedAt @map("updated_at")
+  advanceMutualAgreementRef String?                  @map("advance_mutual_agreement_ref")
+  tier                      ListingTier              @default(standard)
+  publicationState          PublicationState         @default(draft) @map("publication_state")
+  verificationState         ListingVerificationState @default(unverified) @map("verification_state")
+  availabilityStatus        AvailabilityStatus       @default(available) @map("availability_status")
+  availabilityConfirmedAt   DateTime?                @map("availability_confirmed_at")
+  descriptionText           String?                  @map("description_text")
+  createdAt                 DateTime                 @default(now()) @map("created_at")
+  updatedAt                 DateTime                 @updatedAt @map("updated_at")
 
   property Property @relation(fields: [propertyId], references: [id])
 
@@ -800,15 +811,15 @@ model Deal {
   // listing edit can no longer re-price months or deposit either
   // (docs/FINANCIAL_ARCHITECTURE.md G-1). Rows with these columns null are
   // legacy deals and keep the pre-extension behaviour exactly.
-  monthlyRentSnapshot         BigInt? @map("monthly_rent_snapshot")
-  commissionRateBpSnapshot    Int?    @map("commission_rate_bp_snapshot")
-  commissionRateVersionId     String? @map("commission_rate_version_id")
-  advanceMonthsSnapshot       Int?    @map("advance_months_snapshot")
-  advanceRentSnapshot         BigInt? @map("advance_rent_snapshot")
-  depositAmountSnapshot       BigInt? @map("deposit_amount_snapshot")
-  commissionPayerSnapshot     String? @map("commission_payer_snapshot")
-  mutualAgreementRefSnapshot  String? @map("mutual_agreement_ref_snapshot")
-  policySnapshot              Json?   @map("policy_snapshot")
+  monthlyRentSnapshot        BigInt? @map("monthly_rent_snapshot")
+  commissionRateBpSnapshot   Int?    @map("commission_rate_bp_snapshot")
+  commissionRateVersionId    String? @map("commission_rate_version_id")
+  advanceMonthsSnapshot      Int?    @map("advance_months_snapshot")
+  advanceRentSnapshot        BigInt? @map("advance_rent_snapshot")
+  depositAmountSnapshot      BigInt? @map("deposit_amount_snapshot")
+  commissionPayerSnapshot    String? @map("commission_payer_snapshot")
+  mutualAgreementRefSnapshot String? @map("mutual_agreement_ref_snapshot")
+  policySnapshot             Json?   @map("policy_snapshot")
 
   // Derived, stored at earn time. commission_amount =
   // monthly_rent_snapshot * commission_rate_bp_snapshot / 10000, integer
@@ -827,15 +838,15 @@ model Deal {
   commissionRateVersion CommissionRateVersion? @relation(fields: [commissionRateVersionId], references: [id])
   agreement             ListingAgreement?      @relation(fields: [agreementId], references: [id])
 
-  transitions     DealTransition[]
-  ledgerAccounts  LedgerAccount[]
-  ledgerEntries   LedgerEntry[]
-  pspInstructions PspInstruction[]
-  screeningRuns   ScreeningRun[]
-  moveInVerification MoveInVerification?
-  depositCase        DepositCase?
-  refundRecords      RefundRecord[]
-  financialAdjustments FinancialAdjustment[]
+  transitions           DealTransition[]
+  ledgerAccounts        LedgerAccount[]
+  ledgerEntries         LedgerEntry[]
+  pspInstructions       PspInstruction[]
+  screeningRuns         ScreeningRun[]
+  moveInVerification    MoveInVerification?
+  depositCase           DepositCase?
+  refundRecords         RefundRecord[]
+  financialAdjustments  FinancialAdjustment[]
   postSettlementRefunds PostSettlementRefund[]
 
   @@map("deal")
@@ -1078,6 +1089,11 @@ model MediaAsset {
   propertyMandates PropertyMandate[]
   listingPhotos    ListingPhoto[]
   variants         MediaVariant[]
+
+  /// Roommate post photography (additive, 2026-11): CASCADE on asset delete,
+  /// same contract as MediaVariant — a deleted photograph cannot leave a
+  /// roommate post pointing at bytes that are not there.
+  roommatePostPhotos RoommatePostPhoto[]
 
   /// KYC evidence slots (additive, 2026-10-29). A decided review's evidence
   /// is part of the record: RESTRICT on delete makes removing bytes while a
@@ -1378,9 +1394,9 @@ enum MoveInVerificationState {
 }
 
 model MoveInVerification {
-  id                  String                   @id @default(uuid())
-  dealId              String                   @unique @map("deal_id")
-  state               MoveInVerificationState  @default(open)
+  id     String                  @id @default(uuid())
+  dealId String                  @unique @map("deal_id")
+  state  MoveInVerificationState @default(open)
 
   tenantConfirmedAt   DateTime? @map("tenant_confirmed_at")
   tenantNote          String?   @map("tenant_note")
@@ -1389,17 +1405,17 @@ model MoveInVerification {
   landlordNote        String?   @map("landlord_note")
   landlordEvidenceRef String?   @map("landlord_evidence_ref")
 
-  disputedByPartyId   String?   @map("disputed_by_party_id")
-  disputeReason       String?   @map("dispute_reason")
-  disputeEvidenceRef  String?   @map("dispute_evidence_ref")
-  disputeOpenedAt     DateTime? @map("dispute_opened_at")
+  disputedByPartyId  String?   @map("disputed_by_party_id")
+  disputeReason      String?   @map("dispute_reason")
+  disputeEvidenceRef String?   @map("dispute_evidence_ref")
+  disputeOpenedAt    DateTime? @map("dispute_opened_at")
 
   /// Set only when the approved `movein_response_window_hours` config exists.
-  responseDeadline    DateTime? @map("response_deadline")
+  responseDeadline DateTime? @map("response_deadline")
 
-  decidedByPartyId    String?   @map("decided_by_party_id")
-  decidedAt           DateTime? @map("decided_at")
-  decisionReason      String?   @map("decision_reason")
+  decidedByPartyId String?   @map("decided_by_party_id")
+  decidedAt        DateTime? @map("decided_at")
+  decisionReason   String?   @map("decision_reason")
 
   /// Officer evidence is welcome; settlement authority never follows it.
   officerEvidenceRef  String?   @map("officer_evidence_ref")
@@ -1407,8 +1423,8 @@ model MoveInVerification {
   officerEvidenceAt   DateTime? @map("officer_evidence_at")
   officerEvidenceBy   String?   @map("officer_evidence_by")
 
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   deal Deal @relation(fields: [dealId], references: [id])
 
@@ -1427,9 +1443,9 @@ enum DepositCaseState {
 }
 
 model DepositCase {
-  id        String          @id @default(uuid())
-  dealId    String          @unique @map("deal_id")
-  state     DepositCaseState @default(held)
+  id     String           @id @default(uuid())
+  dealId String           @unique @map("deal_id")
+  state  DepositCaseState @default(held)
 
   /// The collect instruction whose success put the deposit in custody.
   custodyBasisRef String?   @map("custody_basis_ref")
@@ -1459,13 +1475,13 @@ enum DepositDeductionState {
 }
 
 model DepositDeduction {
-  id                 String                @id @default(uuid())
-  caseId             String                @map("case_id")
-  proposedByPartyId  String                @map("proposed_by_party_id")
-  amount             BigInt
-  reason             String
-  evidenceRef        String?               @map("evidence_ref")
-  state              DepositDeductionState @default(proposed)
+  id                String                @id @default(uuid())
+  caseId            String                @map("case_id")
+  proposedByPartyId String                @map("proposed_by_party_id")
+  amount            BigInt
+  reason            String
+  evidenceRef       String?               @map("evidence_ref")
+  state             DepositDeductionState @default(proposed)
 
   tenantRespondedAt  DateTime? @map("tenant_responded_at")
   tenantResponseNote String?   @map("tenant_response_note")
@@ -1500,22 +1516,22 @@ enum RefundState {
 }
 
 model RefundRecord {
-  id                 String       @id @default(uuid())
-  dealId             String       @map("deal_id")
-  kind               RefundKind
-  amount             BigInt
-  state              RefundState  @default(pending)
-  reason             String
-  requestedByPartyId String       @map("requested_by_party_id")
-  instructionId      String?      @map("instruction_id")
+  id                       String      @id @default(uuid())
+  dealId                   String      @map("deal_id")
+  kind                     RefundKind
+  amount                   BigInt
+  state                    RefundState @default(pending)
+  reason                   String
+  requestedByPartyId       String      @map("requested_by_party_id")
+  instructionId            String?     @map("instruction_id")
   /// duplicate_payment refunds only: the COLLECT instruction the provider
   /// double-collected under. The refund's own payout instruction stays in
   /// instruction_id; this names the original payment that was collected twice.
-  duplicateOfInstructionId String? @map("duplicate_of_instruction_id")
-  confirmedAt        DateTime?    @map("confirmed_at")
-  failureReason      String?      @map("failure_reason")
-  createdAt          DateTime     @default(now()) @map("created_at")
-  updatedAt          DateTime     @updatedAt @map("updated_at")
+  duplicateOfInstructionId String?     @map("duplicate_of_instruction_id")
+  confirmedAt              DateTime?   @map("confirmed_at")
+  failureReason            String?     @map("failure_reason")
+  createdAt                DateTime    @default(now()) @map("created_at")
+  updatedAt                DateTime    @updatedAt @map("updated_at")
 
   deal Deal @relation(fields: [dealId], references: [id])
 
@@ -1536,20 +1552,20 @@ enum FinancialAdjustmentKind {
 }
 
 model FinancialAdjustment {
-  id              String                 @id @default(uuid())
-  dealId          String                 @map("deal_id")
-  kind            FinancialAdjustmentKind
+  id                 String                  @id @default(uuid())
+  dealId             String                  @map("deal_id")
+  kind               FinancialAdjustmentKind
   /// The approved category token for reversals (policy gate); free-form for
   /// corrections.
-  reasonCategory  String?                @map("reason_category")
-  reason          String
-  amount          BigInt
-  actorPartyId    String                 @map("actor_party_id")
-  actorRole       String?                @map("actor_role")
-  targetPostingId String?                @map("target_posting_id")
-  resultingPostingId String?             @map("resulting_posting_id")
-  evidenceRef     String?                @map("evidence_ref")
-  createdAt       DateTime               @default(now()) @map("created_at")
+  reasonCategory     String?                 @map("reason_category")
+  reason             String
+  amount             BigInt
+  actorPartyId       String                  @map("actor_party_id")
+  actorRole          String?                 @map("actor_role")
+  targetPostingId    String?                 @map("target_posting_id")
+  resultingPostingId String?                 @map("resulting_posting_id")
+  evidenceRef        String?                 @map("evidence_ref")
+  createdAt          DateTime                @default(now()) @map("created_at")
 
   deal Deal @relation(fields: [dealId], references: [id])
 
@@ -1612,21 +1628,21 @@ enum ProviderStatementSource {
 }
 
 model ProviderStatement {
-  id                String                  @id @default(uuid())
-  provider          String                  @default("nylonpay")
-  source            ProviderStatementSource @default(manual_import)
+  id       String                  @id @default(uuid())
+  provider String                  @default("nylonpay")
+  source   ProviderStatementSource @default(manual_import)
 
   /// Inclusive reporting period the statement covers, when the provider
   /// names one. A line outside the period is an import error, not silent.
-  periodStart       DateTime?               @map("period_start")
-  periodEnd         DateTime?               @map("period_end")
+  periodStart DateTime? @map("period_start")
+  periodEnd   DateTime? @map("period_end")
 
-  importedByPartyId String                  @map("imported_by_party_id")
+  importedByPartyId String  @map("imported_by_party_id")
   note              String?
 
   /// Rows the import received (before any classification).
-  lineCount         Int                     @default(0) @map("line_count")
-  createdAt         DateTime                @default(now()) @map("created_at")
+  lineCount Int      @default(0) @map("line_count")
+  createdAt DateTime @default(now()) @map("created_at")
 
   lines ProviderStatementLine[]
 
@@ -1659,31 +1675,31 @@ enum ProviderLineMatchState {
 }
 
 model ProviderStatementLine {
-  id                    String                 @id @default(uuid())
-  statementId           String                 @map("statement_id")
+  id          String @id @default(uuid())
+  statementId String @map("statement_id")
 
   /// Position in the import (0-based): the classification verdicts must be
   /// deterministic - which row "first matched" a reference and which row is
   /// the duplicate can never depend on UUID ordering.
-  lineSeq               Int                    @default(0) @map("line_seq")
+  lineSeq Int @default(0) @map("line_seq")
 
   /// The provider's row identity (statement line / transaction id), unique
   /// within one statement import so re-importing the same file is refused.
-  lineRef               String?                @map("line_ref")
+  lineRef     String?          @map("line_ref")
   /// The transaction reference our system issued (PspInstruction.providerRef).
-  providerRef           String                 @map("provider_ref")
-  kind                  ProviderLineKind
-  amount                BigInt
-  currency              String                 @default("UGX")
-  occurredAt            DateTime               @map("occurred_at")
+  providerRef String           @map("provider_ref")
+  kind        ProviderLineKind
+  amount      BigInt
+  currency    String           @default("UGX")
+  occurredAt  DateTime         @map("occurred_at")
 
   /// The classification verdict + what it paired against, preserved.
-  matchState            ProviderLineMatchState @default(unmatched) @map("match_state")
-  matchedInstructionId  String?                @map("matched_instruction_id")
-  matchNote             String?                @map("match_note")
+  matchState           ProviderLineMatchState @default(unmatched) @map("match_state")
+  matchedInstructionId String?                @map("matched_instruction_id")
+  matchNote            String?                @map("match_note")
 
   /// Verbatim provider row, kept for audit (bounded by the import route).
-  raw                   Json?
+  raw Json?
 
   statement ProviderStatement @relation(fields: [statementId], references: [id])
 
@@ -1711,4 +1727,282 @@ model RateLimitCounter {
 
   @@index([updatedAt])
   @@map("rate_limit_counter")
+}
+
+// ============================================================================
+// Roommate posts (additive feature, 2026-11). Peer-to-peer shared-housing
+// posts — NO money rails: every amount on a post is INFORMATION the poster
+// typed, never a figure the platform holds, verifies or settles. The deal /
+// escrow / ledger machinery is deliberately untouched by this module.
+//
+// ── Two post types, two use cases ──
+// offering_room: a current occupant of an accommodation offers the spare
+//   room to a roommate (they have the room, they want the person).
+// seeking_room: a person looks for a room / shared accommodation (they want
+//   the room). The distinction is carried on every row, every form and every
+//   discovery surface — the two use cases are never squeezed into one form.
+//
+// ── Moderation lifecycle (mirrors the listing pipeline's honesty) ──
+// draft → pending_review → published → closed, with rejected / removed as
+// the moderation exits. Only published posts are publicly readable; unlisted
+// states 404 on the public detail route (approval-before-publication, same
+// policy the listing feed enforces with live+verified).
+//
+// ── Honest labelling rule ──
+// Nothing on a roommate post is platform-verified. Landlord permission is
+// SELF-REPORTED (landlord_permission 'confirmed' means "the poster says so");
+// no surface may render it as a platform check. Photography is poster
+// imagery: provenance stays with the uploader, and these photos never pass
+// through ListingPhoto, so they can never wear officer-provenance labels.
+// ============================================================================
+
+enum RoommatePostType {
+  /// A current occupant offers the spare room in their accommodation.
+  offering_room
+  /// A person looks for a roommate or shared accommodation.
+  seeking_room
+}
+
+enum RoommatePostState {
+  /// Being written; visible only to its poster. Submittable.
+  draft
+  /// Submitted, awaiting an administrator's moderation decision.
+  pending_review
+  /// Approved by an administrator; publicly readable.
+  published
+  /// Refused at review; visible to its poster with the reviewer's note, and
+  /// editable for resubmission.
+  rejected
+  /// Closed by its poster (filled, withdrawn, arranged privately).
+  closed
+  /// Taken down by an administrator after publication or a report.
+  removed
+}
+
+enum RoomSharingType {
+  /// The incoming roommate gets a room of their own.
+  private_room
+  /// The incoming roommate shares a room with the current occupant(s).
+  shared_room
+}
+
+enum RoommateGenderPreference {
+  any
+  female
+  male
+}
+
+enum RoommateOccupantGender {
+  male
+  female
+  prefer_not_say
+}
+
+/// Self-reported landlord awareness for an offering post. 'confirmed' is the
+/// poster's own claim that the property owner / authorised manager permits
+/// the additional occupant — a claim the platform does NOT verify (an
+/// inspection visit establishes a property's condition, never a tenant's
+/// right to add an occupant), so every surface labels it as self-reported.
+enum RoommateLandlordPermission {
+  confirmed
+  not_confirmed
+}
+
+enum RoommateInterestState {
+  /// Expressed, awaiting the poster's reply.
+  open
+  /// Taken back by the interested user.
+  withdrawn
+  /// Closed by the post owner (arranged / not a fit).
+  closed_by_owner
+}
+
+enum RoommateReportReason {
+  scam_or_fraud
+  offensive_content
+  inaccurate_information
+  already_rented
+  other
+}
+
+enum RoommateReportState {
+  open
+  dismissed
+  actioned
+}
+
+/// One roommate post. Money columns are BigInt shillings like Listing's,
+/// crossing the wire as strings; all of them are optional because they only
+/// exist where the post type makes them meaningful.
+model RoommatePost {
+  id            String            @id @default(uuid())
+  posterPartyId String            @map("poster_party_id")
+  postType      RoommatePostType  @map("post_type")
+  state         RoommatePostState @default(draft)
+
+  // ── where ──
+  /// Taxonomy-first location, same as Property. Validated to exist; the
+  /// picker offers service-area neighbourhoods, any neighbourhood row is
+  /// accepted (peer posts are not corridor-constrained the way officer
+  /// verified listings are).
+  neighbourhoodId String @map("neighbourhood_id")
+  /// Free-text landmark / street context ("off Kigali Buya, near Sebo market").
+  landmarkText    String @map("landmark_text")
+
+  // ── the words ──
+  /// One-line headline (max 80 chars). Distinct from the description so
+  /// cards read cleanly.
+  title                String
+  descriptionText      String  @map("description_text")
+  /// Household rules, cleaning duties, visitor / noise / lifestyle
+  /// expectations. Optional; present tense, poster's own words.
+  houseRulesText       String? @map("house_rules_text")
+  /// Shared facilities the roommate may use (kitchen, living room…).
+  sharedFacilitiesText String? @map("shared_facilities_text")
+
+  // ── the accommodation (offering posts; null on seeking posts) ──
+  /// Total bedrooms in the unit (not rooms for the roommate — the unit).
+  bedroomsTotal        Int?             @map("bedrooms_total")
+  roomType             RoomSharingType? @map("room_type")
+  /// Current TOTAL rent for the accommodation.
+  monthlyRentTotal     BigInt?          @map("monthly_rent_total")
+  /// What the incoming roommate is asked to contribute.
+  roommateContribution BigInt?          @map("roommate_contribution")
+  /// Are utilities (water / power) inside the contribution?
+  utilitiesIncluded    Boolean?         @map("utilities_included")
+  /// Deposit / other upfront charge the roommate is asked for.
+  depositAmount        BigInt?          @map("deposit_amount")
+  furnished            FurnishedState?
+  /// Incompatibility guard enforced server-side: contribution must not
+  /// exceed the total rent; this column is the poster's own arithmetic.
+  billsNote            String?          @map("bills_note")
+
+  // ── people & preferences ──
+  occupantGender   RoommateOccupantGender?  @map("occupant_gender")
+  /// The poster's own age, in years. Optional — shared by choice.
+  occupantAge      Int?                     @map("occupant_age")
+  genderPreference RoommateGenderPreference @map("gender_preference")
+  /// Preferred roommate age band. Both bounds optional, min ≤ max.
+  ageMinPreferred  Int?                     @map("age_min_preferred")
+  ageMaxPreferred  Int?                     @map("age_max_preferred")
+
+  // ── timing ──
+  /// Offering posts: earliest move-in. Seeking posts: when they want to move.
+  availableFrom DateTime? @map("available_from")
+  minStayMonths Int?      @map("min_stay_months")
+  maxStayMonths Int?      @map("max_stay_months")
+
+  // ── seeking-side facts (null on offering posts) ──
+  /// Most the seeker can contribute per month.
+  budgetMax         BigInt?   @map("budget_max")
+  /// Same facts, named for the seeker's intent.
+  desiredMoveInDate DateTime? @map("desired_move_in_date")
+
+  // ── lifestyle (tri-state: null = not stated) ──
+  smokingOk Boolean?
+  petsOk    Boolean?
+  couplesOk Boolean? @map("couples_ok")
+
+  // ── landlord awareness (offering posts) ──
+  landlordPermission RoommateLandlordPermission? @map("landlord_permission")
+
+  // ── moderation bookkeeping ──
+  submittedAt       DateTime? @map("submitted_at")
+  publishedAt       DateTime? @map("published_at")
+  closedAt          DateTime? @map("closed_at")
+  reviewedByPartyId String?   @map("reviewed_by_party_id")
+  reviewedAt        DateTime? @map("reviewed_at")
+  /// The reviewer's note shown to the poster on rejection / removal.
+  reviewNote        String?   @map("review_note")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  poster        Party         @relation("RoommatePoster", fields: [posterPartyId], references: [id])
+  neighbourhood Neighbourhood @relation(fields: [neighbourhoodId], references: [id])
+  reviewedBy    Party?        @relation("RoommatePostReviewer", fields: [reviewedByPartyId], references: [id])
+
+  photos    RoommatePostPhoto[]
+  interests RoommateInterest[]
+  reports   RoommatePostReport[]
+
+  @@index([state, postType])
+  @@index([state, publishedAt])
+  @@index([posterPartyId])
+  @@index([neighbourhoodId])
+  @@map("roommate_post")
+}
+
+/// A photograph on a roommate post, carried through the SAME media pipeline
+/// as listing photography (magic-byte sniff, size cap, pixel-bomb guard,
+/// EXIF-stripped WebP renditions, transactional rows+bytes with
+/// compensation) but in its own table: these are POSTER images, never
+/// officer imagery, and keeping them out of ListingPhoto means a roommate
+/// photo can never be presented with listing-photo provenance. Publicly
+/// readable through /api/v1/media/:id only while the post is published —
+/// resolveMediaAccess reads the state from here.
+model RoommatePostPhoto {
+  id           String   @id @default(uuid())
+  postId       String   @map("post_id")
+  mediaAssetId String   @unique @map("media_asset_id")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  post       RoommatePost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  mediaAsset MediaAsset   @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@index([postId, sortOrder])
+  @@map("roommate_post_photo")
+}
+
+/// One interest expressed in a post. NOT a chat: a structured enquiry with
+/// one message from the interested user and at most one reply note from the
+/// post owner — the smallest honest contact workflow the product can hold
+/// without pretending to have a messaging system. One interest per user per
+/// post (unique), so enthusiasm cannot spam the owner's inbox; re-expression
+/// after withdrawal re-opens the SAME row.
+model RoommateInterest {
+  id                String                @id @default(uuid())
+  postId            String                @map("post_id")
+  interestedPartyId String                @map("interested_party_id")
+  state             RoommateInterestState @default(open)
+  /// The interested user's message (required — an enquiry says something).
+  message           String
+  /// The post owner's single reply note, shown to the interested user.
+  ownerReply        String?               @map("owner_reply")
+  repliedAt         DateTime?             @map("replied_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  post            RoommatePost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  interestedParty Party        @relation("RoommateInterested", fields: [interestedPartyId], references: [id])
+
+  @@unique([postId, interestedPartyId])
+  @@index([interestedPartyId])
+  @@map("roommate_interest")
+}
+
+/// A suspicious-post report. One per reporter per post (unique). Reports are
+/// moderation INPUT, visible to administrators in the platform center; the
+/// reporter learns the outcome through the post itself (published → removed)
+/// — the platform does not send report updates it has no channel for.
+model RoommatePostReport {
+  id                String               @id @default(uuid())
+  postId            String               @map("post_id")
+  reporterPartyId   String               @map("reporter_party_id")
+  reason            RoommateReportReason
+  details           String?
+  state             RoommateReportState  @default(open)
+  reviewedByPartyId String?              @map("reviewed_by_party_id")
+  reviewedAt        DateTime?            @map("reviewed_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  post       RoommatePost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  reporter   Party        @relation("RoommateReporter", fields: [reporterPartyId], references: [id])
+  reviewedBy Party?       @relation("RoommateReportReviewer", fields: [reviewedByPartyId], references: [id])
+
+  @@unique([postId, reporterPartyId])
+  @@index([state])
+  @@map("roommate_post_report")
 }

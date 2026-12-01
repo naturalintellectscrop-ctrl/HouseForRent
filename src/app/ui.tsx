@@ -501,6 +501,109 @@ export function PropertyCard({
   );
 }
 
+/* ── roommate card ──────────────────────────────────────────────────── */
+
+export const ROOMMATE_TYPE_LABEL: Record<string, string> = {
+  offering_room: 'Has a room to share',
+  seeking_room: 'Looking for a room',
+};
+
+export const ROOMMATE_ROOM_TYPE_LABEL: Record<string, string> = {
+  private_room: 'Private room',
+  shared_room: 'Shared room',
+};
+
+export const ROOMMATE_GENDER_LABEL: Record<string, string> = {
+  any: 'Any gender welcome',
+  female: 'Female preferred',
+  male: 'Male preferred',
+};
+
+/**
+ * The unit of roommate discovery - the sibling of PropertyCard for peer
+ * housing posts.
+ *
+ * ── What is on it and what is not ──
+ * The type distinction first (an offer of a room is not a search for one),
+ * then the money fact the reader filters on - the asked contribution for an
+ * offer, the stated budget for a seek - then place, and the room's shape.
+ * No verified badge exists here because nothing on a roommate post is
+ * platform-verified; the landlord-permission line is the POSTER's claim and
+ * only ever appears labelled as one, on the detail page.
+ */
+export function RoommateCard({
+  post,
+  priority = false,
+}: {
+  post: {
+    id: string;
+    postType: string;
+    title: string;
+    neighbourhoodName: string;
+    landmarkText: string;
+    roomType: string | null;
+    bedroomsTotal: number | null;
+    monthlyRentTotal: string | null;
+    roommateContribution: string | null;
+    budgetMax: string | null;
+    genderPreference: string;
+    utilitiesIncluded: boolean | null;
+    furnished: string | null;
+    photoCount: number;
+    coverPhotoCardUrl: string | null;
+  };
+  priority?: boolean;
+}) {
+  const isOffer = post.postType === 'offering_room';
+  return (
+    <Link href={`/roommates/${post.id}`} className="pcard">
+      {post.coverPhotoCardUrl ? (
+        <div className="media">
+          <MediaImage src={post.coverPhotoCardUrl} alt={post.title} eager={priority} />
+          {post.photoCount > 1 ? (
+            <span className="media-count">{post.photoCount} photos</span>
+          ) : null}
+        </div>
+      ) : (
+        <div className="media">
+          <div className="media-empty">
+            <Icon.users size={20} />
+            <span>No photographs on this post</span>
+          </div>
+        </div>
+      )}
+      <div className="pcard-body">
+        <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+          <span className={isOffer ? 'badge badge-ok' : 'badge'}>
+            {ROOMMATE_TYPE_LABEL[post.postType] ?? post.postType}
+          </span>
+          {post.roomType ? (
+            <span className="badge">{ROOMMATE_ROOM_TYPE_LABEL[post.roomType] ?? post.roomType}</span>
+          ) : null}
+        </div>
+        <p className="pcard-price num">
+          {isOffer
+            ? post.roommateContribution
+              ? `${shillings(post.roommateContribution)}`
+              : 'Contribution: ask'
+            : post.budgetMax
+              ? `Budget up to ${shillings(post.budgetMax)}`
+              : 'Budget: ask'}
+          {isOffer && post.roommateContribution ? <span> / month share</span> : null}
+        </p>
+        <p className="pcard-where">{post.title}</p>
+        <p className="pcard-land">{post.neighbourhoodName} · {post.landmarkText}</p>
+        <p className="pcard-facts">
+          {post.bedroomsTotal ? <span>{post.bedroomsTotal}-bed unit</span> : null}
+          <span>{ROOMMATE_GENDER_LABEL[post.genderPreference] ?? post.genderPreference}</span>
+          {post.utilitiesIncluded ? <span>Utilities included</span> : null}
+          {post.furnished ? <span>{FURNISHED_LABEL[post.furnished] ?? post.furnished}</span> : null}
+        </p>
+      </div>
+    </Link>
+  );
+}
+
 /* ── states ─────────────────────────────────────────────────────────── */
 
 /**

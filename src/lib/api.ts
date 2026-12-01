@@ -35,6 +35,14 @@ import { findForParty, getDealForCaller, listDealsForOps, landlordFinancials } f
 import { isSaved, listSaved } from '@/server/saved';
 import { recentActivity } from '@/server/activity';
 import {
+  roommateDiscovery,
+  roommateDetailForViewer,
+  myRoommatePosts,
+  myRoommateInterests,
+  adminRoommateQueue,
+  type RoommateDiscoveryFilters,
+} from '@/server/roommate';
+import {
   adminUserDirectory,
   adminPartyDetail,
   adminNeighbourhoodDirectory,
@@ -1401,6 +1409,66 @@ async function resolveAdminKycDetail(submissionId: string) {
   return adminKycDetail(submissionId);
 }
 
+// ── roommate reads (additive feature) ──────────────────────────────────────
+
+/** The public discovery feed. Filters narrow; the service enforces state. */
+async function resolveRoommateDiscovery(sp: URLSearchParams) {
+  const filters: RoommateDiscoveryFilters = {};
+  const postType = sp.get('postType');
+  if (postType === 'offering_room' || postType === 'seeking_room') filters.postType = postType;
+  const neighbourhoodId = sp.get('neighbourhoodId');
+  if (neighbourhoodId) filters.neighbourhoodId = neighbourhoodId;
+  const roomType = sp.get('roomType');
+  if (roomType === 'private_room' || roomType === 'shared_room') filters.roomType = roomType;
+  const genderPreference = sp.get('genderPreference');
+  if (genderPreference === 'any' || genderPreference === 'female' || genderPreference === 'male') {
+    filters.genderPreference = genderPreference;
+  }
+  const maxContribution = sp.get('maxContribution');
+  if (maxContribution && /^[0-9]+$/.test(maxContribution)) filters.maxContribution = BigInt(maxContribution);
+  const q = sp.get('q');
+  if (q) filters.q = q;
+  const sort = sp.get('sort');
+  if (sort === 'newest' || sort === 'contribution_asc') filters.sort = sort;
+  const offset = sp.get('offset');
+  if (offset) filters.offset = Math.max(0, parseInt(offset, 10) || 0);
+  return roommateDiscovery(filters);
+}
+
+/** One post with the caller's viewer relationship. Public for published
+ * posts; other states are the owner's and admins' (404 for strangers). */
+async function resolveRoommateDetail(postId: string) {
+  const session = await resolveSession();
+  return roommateDetailForViewer(postId, session);
+}
+
+/** The poster's own posts, every state (owner only - it is "mine"). */
+async function resolveMyRoommatePosts() {
+  const caller = await requireCaller();
+  return { posts: await myRoommatePosts(caller.partyId) };
+}
+
+/** Both halves of the caller's enquiry ledger. */
+async function resolveMyRoommateInterests() {
+  const caller = await requireCaller();
+  return myRoommateInterests(caller.partyId);
+}
+
+/** The moderation queue (admin only - same rule the HTTP route enforces). */
+async function resolveAdminRoommateQueue() {
+  const caller = await requireCaller();
+  if (caller.role !== 'admin') throw new ApiError(403, 'FORBIDDEN', 'admin surface');
+  return adminRoommateQueue();
+}
+
+/** The suspicious-post reports (admin only, same rule). */
+async function resolveAdminRoommateReports() {
+  const caller = await requireCaller();
+  if (caller.role !== 'admin') throw new ApiError(403, 'FORBIDDEN', 'admin surface');
+  const { adminRoommateReports } = await import('@/server/roommate');
+  return { reports: await adminRoommateReports() };
+}
+
 // ── the dispatcher ───────────────────────────────────────────────────────
 
 type Resolver = () => Promise<unknown>;
@@ -1424,8 +1492,37 @@ function resolverFor(path: string, authenticated: boolean): Resolver {
   if (parts[1] === 'neighbourhoods') return () => resolveNeighbourhoods();
   if (parts[1] === 'commission-rate') return () => resolveCommissionRate();
 
+  // ── roommate, PUBLIC reads (additive feature) ──
+  if (parts[1] === 'roommate' && parts[2] === 'posts' && parts.length === 3) {
+    return () => resolveRoommateDiscovery(u.searchParams);
+  }
+  if (parts[1] === 'roommate' && parts[2] === 'posts' && parts.length === 4) {
+    // "mine" shares the /posts/:id shape - the static segment wins, exactly
+    // the rule /listings/mine established, and the authenticated gate still
+    // applies before the resolver runs.
+    if (parts[3] === 'mine') {
+      if (!authenticated) return () => { throw unauthenticated(); };
+      return () => resolveMyRoommatePosts();
+    }
+    // The detail resolver applies the viewer rules itself: published is
+    // public, other states belong to the owner and admins (strangers get
+    // the same 404 a missing post gives).
+    return () => resolveRoommateDetail(parts[3]);
+  }
+
   // authenticated reads
   if (!authenticated) return () => { throw unauthenticated(); };
+
+  // ── roommate, AUTHENTICATED reads ──
+  if (parts[1] === 'roommate' && parts[2] === 'interests' && parts[3] === 'mine') {
+    return () => resolveMyRoommateInterests();
+  }
+  if (parts[1] === 'admin' && parts[2] === 'roommate' && parts[3] === 'queue') {
+    return () => resolveAdminRoommateQueue();
+  }
+  if (parts[1] === 'admin' && parts[2] === 'roommate' && parts[3] === 'reports') {
+    return () => resolveAdminRoommateReports();
+  }
   if (parts[1] === 'viewings' && parts[2] === 'mine') return () => resolveMyViewings();
   if (parts[1] === 'viewings' && parts[2] === 'assigned' && parts[3] === 'me') return () => resolveAssignedViewings();
   if (parts[1] === 'viewings' && parts[2] === 'dispatch-queue') return () => resolveDispatchQueue();
