@@ -63,7 +63,7 @@ production schema pushed; the migration ships as a reviewed file, unapplied (own
 | 1. Rental transaction | The agreement between the parties; carries the immutable financial snapshot | `deal` (+ new snapshot columns) | deal state machine |
 | 2. Rent collection | Moving the tenant's rent into custody | `fund_escrow_split` posting → `rent_escrow_liability` | agreement_signed → payment_pending → escrow_funded |
 | 3. Security deposit | Custody of the deposit, separately from rent | `deposit_liability` + `deposit_case` / `deposit_deduction` | Section 5 |
-| 4. Platform commission | 10% of one month's rent, landlord-paid, earned at confirmed payment | `commission_revenue` posting at funding; `deal.commission_amount` | earned at funding; reversible only per approved categories |
+| 4. Platform commission | **20%** of one month's rent, landlord-paid, earned at confirmed payment (owner policy 2026-12; the in-force rate always lives in the append-only `CommissionRateVersion` table — this row states the approved default, snapshots freeze whatever was in force at signing) | `commission_revenue` posting at funding; `deal.commission_amount` | earned at funding; reversible only per approved categories |
 | 5. Payment processing fees | HFR-borne provider costs, recorded as operating expense | `psp_fee_expense` postings | recorded when verified provider data exists |
 | 6. Landlord settlement | Net rent to landlord after **verified** move-in | `settle` + `release_to_landlord` postings from `rent_escrow_liability` | move_in_confirmed → settlement_pending → settled |
 | 7. Refund | Returning money to the tenant, with kind + record | `refund_record` + `refund` postings | pending → confirmed/failed; full/partial |

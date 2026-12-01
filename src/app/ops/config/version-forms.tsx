@@ -73,10 +73,11 @@ export function RateVersionForm() {
           name="rateBpOfMonth"
           type="text"
           inputMode="numeric"
-          placeholder="10000"
+          placeholder="2000"
           required
         />
         <p className="hint">
+          2000 = 20% of one month&rsquo;s rent (the current policy rate);
           10000 = one full month&rsquo;s rent. An integer, so the commission
           calculation never touches a fraction.
         </p>

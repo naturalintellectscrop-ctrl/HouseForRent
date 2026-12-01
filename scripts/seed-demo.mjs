@@ -90,7 +90,7 @@ async function main() {
   const rate =
     (await prisma.commissionRateVersion.findFirst({ orderBy: { effectiveFrom: 'desc' } })) ??
     (await prisma.commissionRateVersion.create({
-      data: { rateBp: 3000, effectiveFrom: new Date('2026-01-01') }, // 30% of one month's rent
+      data: { rateBpOfMonth: 2000, effectiveFrom: new Date('2026-01-01'), note: 'Demo seed: 20% of one month (owner policy 2026-12)' }, // 20% of one month's rent
     }));
 
   // ── neighbourhoods (Decision 2: one contiguous corridor) ──────────────

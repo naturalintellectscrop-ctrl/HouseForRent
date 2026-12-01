@@ -188,7 +188,7 @@ async function main() {
       console.log(`${String(rows[0].n).padStart(7)}  ${t}${where ? '   (everyone but the owner)' : ''}`);
     }
     const latest = await q(db, `SELECT rate_bp_of_month, effective_from FROM commission_rate_version ORDER BY effective_from DESC, created_at DESC LIMIT 1`);
-    console.log(`\n  commission_rate_version → rebuilt to 1 row: rate ${latest[0]?.rate_bp_of_month ?? 10000} bp effective ${latest[0]?.effective_from?.toISOString?.().slice(0, 10) ?? '2026-08-18'}, created_by = owner`);
+    console.log(`\n  commission_rate_version → rebuilt to 1 row: rate ${latest[0]?.rate_bp_of_month ?? 2000} bp effective ${latest[0]?.effective_from?.toISOString?.().slice(0, 10) ?? '2026-08-18'}, created_by = owner`);
     console.log('  neighbourhood           → QA-named hoods purged, real areas deduplicated, parent links flattened');
     console.log('  audit_event             → +1 row: production_demo_data_purged (actor = owner)\n');
   }
@@ -202,7 +202,10 @@ async function main() {
   // It therefore executes at the 'party' step of the ordered pass.
   const rebuildCommission = async (tx) => {
     const latest = await q(tx, `SELECT rate_bp_of_month, effective_from FROM commission_rate_version ORDER BY effective_from DESC, created_at DESC LIMIT 1`);
-    const rate = latest[0]?.rate_bp_of_month ?? 10000;
+    // Fallback (empty table only): the 2000 bp policy default (20% of one
+    // month's rent, owner instruction 2026-12). A table that HAS rows keeps
+    // its latest version verbatim - history is carried over, never rewritten.
+    const rate = latest[0]?.rate_bp_of_month ?? 2000;
     const from = latest[0]?.effective_from ?? new Date('2026-08-18');
     if (yes) {
       await tx.$executeRawUnsafe(`DELETE FROM commission_rate_version`);

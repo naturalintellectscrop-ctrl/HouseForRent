@@ -447,15 +447,19 @@ export async function effectiveCommissionRate(
   // effective_to column; the latest version effective at `asOf` is current.
   const current = versions.find((v) => v.effectiveFrom.getTime() <= asOf.getTime()) ?? versions[0];
   if (!current) {
-    // First-ever rate on an empty table: the 10000 bp default (SSOT
-    // Decision 4). The immutable version row names a real creator - the
-    // party whose action triggered the bootstrap - so a caller with no
-    // actor in scope (a public read) fails loudly rather than fabricating one.
+    // First-ever rate on an empty table: the 2000 bp default — 20% of one
+    // month's rent, the owner-approved policy (owner instruction, 2026-12;
+    // the formal effective date is pending confirmation, so the bootstrap
+    // stamps the moment the rate actually comes into force in this
+    // environment rather than backdating it). The immutable version row
+    // names a real creator - the party whose action triggered the
+    // bootstrap - so a caller with no actor in scope (a public read) fails
+    // loudly rather than fabricating one.
     if (!bootstrapByPartyId) {
       throw new Error('no commission rate version exists and no actor was provided to record the default');
     }
     return client.commissionRateVersion.create({
-      data: { rateBpOfMonth: 10000, effectiveFrom: new Date('2026-01-01'), createdByPartyId: bootstrapByPartyId },
+      data: { rateBpOfMonth: 2000, effectiveFrom: new Date(), createdByPartyId: bootstrapByPartyId },
     });
   }
   return current;

@@ -4,6 +4,16 @@
 lifecycle, code-level audit of every file that touches money. **No real payment was initiated**;
 no production data was written (this audit read code; DB access was read-only where used).
 
+> **Supersession note (2026-12):** this is a point-in-time audit; its findings describe the code
+> as it stood on 2026-10-28 and are not rewritten. Two rate-related facts have since changed by
+> owner instruction: the approved commission policy is now **20% of one month's rent (2000 bp)**
+> (was documented as 10%), and the bootstrap default in `src/server/listings.ts` is now 2000 bp.
+> Historical snapshot wording below ("10%-of-one-month commission", "800,000" figures) was
+> accurate for the audit's rig (which then bootstrapped 10000 bp) and is preserved verbatim as
+> history. The in-force rate always lives in the append-only `CommissionRateVersion` table —
+> production still holds the pre-policy row until the owner appends the 2000 bp version (see
+> `docs/RELEASE_READINESS.md` P0-2).
+
 ---
 
 ## 0. What this system IS and IS NOT (read this first)

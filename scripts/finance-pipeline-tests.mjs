@@ -7,10 +7,11 @@
 // deals, ledger actions and signed webhooks. Nothing touches production;
 // the mock provider labels itself MOCK in the database.
 //
-// Covers the 20 mandated scenarios (task §14), each printed PASS/FAIL with
-// real executed evidence:
+// Covers the 20 mandated scenarios (task §14) + scenario 21 (2026-12 commission
+// policy: 20% rate, version distinction, snapshot integrity), each printed
+// PASS/FAIL with real executed evidence:
 //   1 advance-rent calc            8 payment ≠ landlord release
-//   2 10% commission               9 move-in verification gates settlement
+//   2 20% commission               9 move-in verification gates settlement
 //   3 commission ≠ deposit        10 conflicting evidence → review
 //   4 fees borne by HFR           11 settlement = rent − commission
 //   5 >3 months mutual agreement  12 deposit separate from rent/commission
@@ -111,12 +112,21 @@ if (!appReady) {
 }
 
 // ── 3. sessions + fixtures ───────────────────────────────────────────────────
+// Each session gets its OWN simulated client IP (x-forwarded-for, trusted by
+// the rig exactly as production trusts Vercel's forwarded header - the same
+// pattern the roommate + authz suites use). This suite's ~32 sign-ins exceed
+// the shared-IP credential budget (30 per 10 min) by design: the per-IP
+// aggregate is meant to bound ONE address's brute force, not a whole journey
+// suite; the per-identifier login window still binds every actor normally.
+let clientSeq = 0;
 function client() {
   let cookie = null;
+  const ip = `10.77.${Math.floor(clientSeq / 200)}.${(clientSeq++ % 200) + 1}`;
   return async function call(method, p, body) {
     const res = await fetch(`${API}${p}`, {
       method,
       headers: {
+        'x-forwarded-for': ip,
         ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}),
         ...(cookie ? { cookie } : {}),
       },
@@ -300,7 +310,7 @@ try {
 console.log('\n── Deal A: golden path (snapshots → fund → verify → settle → deposit) ──');
 const A = await createDeal();
 const RENT = 800000n, MONTHS = 2n, DEPOSIT = 1600000n, ADVANCE = RENT * MONTHS; // 3.2m upfront, 1.6m advance rent
-const COMMISSION = RENT; // 10% of one month = 800,000
+const COMMISSION = (RENT * 2n) / 10n; // 20% of one month = 160,000 (2000 bp policy default, owner instruction 2026-12)
 
 let d = (await getDeal(A.L, A.dealId)).body;
 
@@ -311,14 +321,14 @@ check('1. deposit + advance months + payer snapshotted at signing',
   d.financials.depositAmountSnapshot === shs(DEPOSIT) && d.financials.advanceMonthsSnapshot === 2 && d.financials.commissionPayerSnapshot === 'landlord',
   JSON.stringify({ dep: d.financials.depositAmountSnapshot, months: d.financials.advanceMonthsSnapshot, payer: d.financials.commissionPayerSnapshot }));
 
-// 2+3. commission at confirmed payment, 10% of ONE month, deposit excluded
-check('2. commission earned at confirmed payment = 10% of one month (800,000)',
+// 2+3. commission at confirmed payment, 20% of ONE month, deposit excluded
+check('2. commission earned at confirmed payment = 20% of one month (160,000)',
   d.financials.commissionAmount === shs(COMMISSION) && d.financials.commissionRecognised === shs(COMMISSION),
   `amount ${d.financials.commissionAmount} recognised ${d.financials.commissionRecognised}`);
-check('3. commission excludes the deposit (800,000 ≠ 10% of 3.2m = 320,000)',
-  sh(d.financials.commissionRecognised) === COMMISSION && COMMISSION !== (ADVANCE + DEPOSIT) / 10n);
-check('2. rent and deposit held SEPARATELY (0.8m rent refundable / 1.6m deposit)',
-  d.financials.rentHeld === '800000' && d.financials.depositHeld === '1600000',
+check('3. commission excludes the deposit (160,000 ≠ 20% of the 3.2m upfront = 640,000)',
+  sh(d.financials.commissionRecognised) === COMMISSION && COMMISSION !== (ADVANCE + DEPOSIT) / 5n);
+check('2. rent and deposit held SEPARATELY (1.44m rent refundable / 1.6m deposit)',
+  d.financials.rentHeld === '1440000' && d.financials.depositHeld === '1600000',
   `rent ${d.financials.rentHeld} / dep ${d.financials.depositHeld}`);
 
 // 8. payment confirmation did NOT release landlord funds
@@ -365,7 +375,7 @@ check('9. landlord confirmation completes verification → move_in_confirmed', r
 r = await action(admin, A.dealId, 'settle');
 check('11. settlement executes after verified move-in', r.status === 200 && r.body.status === 'settled', JSON.stringify(r.body).slice(0, 100));
 d = (await getDeal(A.L, A.dealId)).body;
-check('11. landlord received rent − commission (800,000)',
+check('11. landlord received rent − commission (1,440,000)',
   d.financials.releasedToLandlord === shs(ADVANCE - COMMISSION), `got ${d.financials.releasedToLandlord}`);
 check('12. deposit still held in full after settlement (1,600,000)',
   d.financials.depositHeld === shs(DEPOSIT) && d.financials.rentHeld === '0',
@@ -386,8 +396,8 @@ check('13. tenant accepts the reviewed deduction', r.status === 200, JSON.string
 r = await action(admin, A.dealId, 'apply-deduction', { deductionId });
 check('13. deduction applied (deposit pays landlord)', r.status === 200, JSON.stringify(r.body).slice(0, 120));
 d = (await getDeal(A.L, A.dealId)).body;
-check('13. deposit now 1,100,000; landlord total payout 1,300,000',
-  d.financials.depositHeld === '1100000' && d.financials.releasedToLandlord === '1300000',
+check('13. deposit now 1,100,000; landlord total payout 1,940,000 (settlement 1,440,000 + released deduction 500,000)',
+  d.financials.depositHeld === '1100000' && d.financials.releasedToLandlord === '1940000',
   `dep ${d.financials.depositHeld} released ${d.financials.releasedToLandlord}`);
 r = await action(admin, A.dealId, 'refund-deposit', { reason: 'Tenancy ended; deposit balance released to the tenant.' });
 check('13. remaining deposit released to the tenant', r.status === 200, JSON.stringify(r.body).slice(0, 120));
@@ -437,7 +447,7 @@ check('4b. duplicate-payment refund is recorded, not double-booked', r.status ==
 d = (await getDeal(A.L, A.dealId)).body;
 check('4b. no second ledger booking for the duplicate', d.financials.funded === fundedBefore && d.refunds.some((x) => x.kind === 'duplicate_payment' && x.state === 'confirmed'), `funded ${d.financials.funded}`);
 check('4b. the record links to the source payment and completed on the mock confirmation (still no ledger effect)',
-  d.refunds.find((x) => x.kind === 'duplicate_payment')?.state === 'confirmed' && d.financials.funded === fundedBefore && d.financials.commissionRecognised === '800000',
+  d.refunds.find((x) => x.kind === 'duplicate_payment')?.state === 'confirmed' && d.financials.funded === fundedBefore && d.financials.commissionRecognised === '160000',
   `state ${d.refunds.find((x) => x.kind === 'duplicate_payment')?.state} funded ${d.financials.funded}`);
 
 // 19. audit history preserved (transitions + audit rows)
@@ -456,16 +466,16 @@ check('19. money events audited with actor + amounts',
 console.log('\n── Deal B: refund before settlement + commission retention policy ──');
 const B = await createDeal();
 d = (await getDeal(B.L, B.dealId)).body;
-check('14. deal funded (commission earned at payment per policy)', d.status === 'escrow_funded' && d.financials.commissionRecognised === '800000');
+check('14. deal funded (commission earned at payment per policy)', d.status === 'escrow_funded' && d.financials.commissionRecognised === '160000');
 r = await action(admin, B.dealId, 'refund', { reason: 'Tenant withdrew before move-in; full refund of held rent.' });
 check('14. full pre-settlement refund executes', r.status === 200 && r.body.status === 'refunded', JSON.stringify(r.body).slice(0, 100));
 d = (await getDeal(B.L, B.dealId)).body;
-check('14. tenant received the rent actually held (advance − commission = 800,000)',
-  d.financials.refunded === '800000' && d.financials.rentHeld === '0',
+check('14. tenant received the rent actually held (advance − commission = 1,440,000)',
+  d.financials.refunded === '1440000' && d.financials.rentHeld === '0',
   `refunded ${d.financials.refunded}`);
 check('14. the deposit is NOT part of the rent refund - it stays in custody for its own lifecycle',
   d.financials.depositHeld === '1600000', `dep ${d.financials.depositHeld}`);
-check('14. commission retention is the default (no invented reversal)', d.financials.commissionRecognised === '800000');
+check('14. commission retention is the default (no invented reversal)', d.financials.commissionRecognised === '160000');
 r = await action(admin, B.dealId, 'reverse-commission', { reasonCategory: 'tenant_cancelled', reason: 'should be refused' });
 check('14. unapproved reversal category refused (COMMISSION_RETENTION_POLICY_PENDING)',
   r.status === 422 && r.body?.error?.code === 'COMMISSION_RETENTION_POLICY_PENDING', `status ${r.status}`);
@@ -479,18 +489,18 @@ check('14. commission recognised back to zero; tenant payout recorded',
 // ═══════════════════════ DEAL C — partial refund ═════════════════════════════
 console.log('\n── Deal C: partial refund ──');
 const C = await createDeal();
-r = await action(admin, C.dealId, 'partial-refund', { amount: '900,000', reason: 'Exceeds held rent' });
+r = await action(admin, C.dealId, 'partial-refund', { amount: '1,500,000', reason: 'Exceeds held rent' });
 check('partial refund above the held rent is refused (422)', r.status === 422, `status ${r.status}`);
 r = await action(admin, C.dealId, 'partial-refund', { amount: '300,000', reason: 'One week counted as occupied by mutual record.' });
 check('partial refund executes → partially_refunded', r.status === 200 && r.body.status === 'partially_refunded', JSON.stringify(r.body).slice(0, 100));
 d = (await getDeal(C.L, C.dealId)).body;
-check('partial refund leaves the remainder held (500,000)',
-  d.financials.rentHeld === '500000' && d.status === 'partially_refunded', `rent ${d.financials.rentHeld}`);
+check('partial refund leaves the remainder held (1,140,000)',
+  d.financials.rentHeld === '1140000' && d.status === 'partially_refunded', `rent ${d.financials.rentHeld}`);
 r = await action(admin, C.dealId, 'refund', {});
 check('full refund after partial → terminal refunded', r.status === 200 && r.body.status === 'refunded', JSON.stringify(r.body).slice(0, 100));
 d = (await getDeal(C.L, C.dealId)).body;
 check('ledger discharged: rent 0, deposits intact, refunded totals correct',
-  d.financials.rentHeld === '0' && d.financials.refunded === '800000' && d.financials.escrowDischarged === false, // deposit still held
+  d.financials.rentHeld === '0' && d.financials.refunded === '1440000' && d.financials.escrowDischarged === false, // deposit still held
   `refunded ${d.financials.refunded}`);
 
 // ═══════════════════ DEAL D/E — conflicting evidence → review ════════════════
@@ -686,13 +696,13 @@ check('R9. custody and commission fully reversed from the disputed state',
 
 // R10: six months upfront → post-settlement landlord responsibility (Deal N)
 const N = await createDeal({ months: 6, mutualRef: 'Written mutual agreement: six months upfront agreed by both parties for the fixed rate.' });
-const RENT6 = 800000n, ADV6 = RENT6 * 6n, DEP6 = 1600000n, COM6 = RENT6; // 10% of ONE month
+const RENT6 = 800000n, ADV6 = RENT6 * 6n, DEP6 = 1600000n, COM6 = (RENT6 * 2n) / 10n; // 20% of ONE month (160,000)
 r = await action(N.T, N.dealId, 'confirm-move-in', {});
 r = await action(N.L, N.dealId, 'confirm-move-in-landlord', {});
 r = await action(admin, N.dealId, 'settle');
 check('R10. six-month deal settles after verified move-in', r.status === 200 && r.body.status === 'settled', `status ${r.status}`);
 d = (await getDeal(N.L, N.dealId)).body;
-check('R10. landlord received advance − commission (4,000,000); commission is 10% of ONE month (800,000, not 480,000)',
+check('R10. landlord received advance − commission (4,640,000); commission is 20% of ONE month (160,000, not 960,000)',
   d.financials.releasedToLandlord === shs(ADV6 - COM6) && d.financials.commissionRecognised === shs(COM6),
   `released ${d.financials.releasedToLandlord} commission ${d.financials.commissionRecognised}`);
 const heldAfterSettleN = d.financials.heldInEscrow;
@@ -727,8 +737,8 @@ check('R11. exactly one of two concurrent settlements succeeds',
   statuses.filter((x) => x === 200).length === 1 && statuses.some((x) => x >= 400),
   `statuses ${JSON.stringify(statuses)}`);
 d = (await getDeal(O.L, O.dealId)).body;
-check('R11. the landlord was paid exactly once (800,000, no double release)',
-  d.financials.releasedToLandlord === '800000' && d.financials.rentHeld === '0',
+check('R11. the landlord was paid exactly once (1,440,000, no double release)',
+  d.financials.releasedToLandlord === '1440000' && d.financials.rentHeld === '0',
   `released ${d.financials.releasedToLandlord} rent ${d.financials.rentHeld}`);
 
 // ══════════════ PHASE 2 — financial operations completion ══════════════
@@ -768,7 +778,7 @@ check('P2-A. duplicate-payment refund recorded with source payment linked', r.st
 let dupRecordId = r.body?.recordId;
 d = (await getDeal(P.L, P.dealId)).body;
 check('P2-A. NO ledger booking for the duplicate (funded + commission unchanged)',
-  d.financials.funded === fundedBeforeDup && d.financials.commissionRecognised === '800000',
+  d.financials.funded === fundedBeforeDup && d.financials.commissionRecognised === '160000',
   `funded ${d.financials.funded}`);
 check('P2-A. record completed on the mock provider confirmation (never merely on request)',
   d.refunds.find((x) => x.id === dupRecordId)?.state === 'confirmed', `state ${d.refunds.find((x) => x.id === dupRecordId)?.state}`);
@@ -796,7 +806,7 @@ check('P2-A. a THIRD duplicate refund is refused once the bound is reached (422)
   r.status === 422 && r.body?.error?.code === 'DUPLICATE_REFUND_EXCEEDS_COLLECTION', `status ${r.status}`);
 d = (await getDeal(P.L, P.dealId)).body;
 check('P2-A. the books still carry exactly one collection (no duplicate booking creep)',
-  d.financials.funded === fundedBeforeDup && d.financials.rentHeld === '800000' && d.financials.depositHeld === '1600000',
+  d.financials.funded === fundedBeforeDup && d.financials.rentHeld === '1440000' && d.financials.depositHeld === '1600000',
   `funded ${d.financials.funded} rent ${d.financials.rentHeld} dep ${d.financials.depositHeld}`);
 r = await admin('GET', '/admin/finance/operations');
 check('P2-D. the duplicate reads RESOLVED once the confirmed segments cover the payment',
@@ -996,6 +1006,54 @@ r = await admin('GET', '/admin/users');
 check('20. admin user directory still works', r.status === 200);
 r = await admin('GET', '/viewings/dispatch-queue');
 check('20. ops dispatch queue still works', r.status === 200);
+
+// ════════ 21. commission policy 20%: version distinction + snapshot integrity ════════
+console.log('\n── Scenario 21: 20% policy rate + version distinction + snapshot integrity ──');
+// The suite so far ran on the bootstrap default (fresh rig table) - every
+// figure above proves the 2000 bp = 20% policy end to end. This scenario
+// additionally proves: (a) the effective-dated version table supersedes
+// cleanly for NEW deals, (b) signed deals keep their frozen snapshot when
+// the live rate changes (historical integrity), (c) a deal can never earn
+// its commission twice.
+const settledA = (await getDeal(A.L, A.dealId)).body;
+check('21. the settled deal still carries its 20% snapshot (160,000 recognised; released 1,440,000 settlement + 500,000 released deduction = 1,940,000)',
+  settledA.financials.commissionRecognised === '160000' && settledA.financials.releasedToLandlord === '1940000',
+  `commission ${settledA.financials.commissionRecognised} released ${settledA.financials.releasedToLandlord}`);
+r = await action(admin, A.dealId, 'earn-commission');
+check('21. commission can never be recognised twice on one deal (409, settled deal)',
+  r.status === 409, `status ${r.status} ${JSON.stringify(r.body).slice(0, 110)}`);
+r = await admin('GET', '/commission-rate');
+check('21. public rate reads the 2000 bp policy default on a fresh table',
+  r.status === 200 && r.body?.rateBpOfMonth === 2000, JSON.stringify(r.body).slice(0, 120));
+r = await admin('POST', '/ops/config', { key: 'commission_rate_bp', value: '2500' });
+check('21. admin appends a new effective-dated version (2500 bp = 25%)',
+  r.status === 201 && r.body?.rateBp === 2500, JSON.stringify(r.body).slice(0, 120));
+r = await admin('GET', '/commission-rate');
+check('21. the public rate now resolves to the newest version (2500 bp)',
+  r.status === 200 && r.body?.rateBpOfMonth === 2500, JSON.stringify(r.body).slice(0, 120));
+const J = await createDeal({ fund: false });
+r = await action(J.T, J.dealId, 'fund-escrow');
+check('21. deal signed under the NEW version funds with the 2500 bp snapshot',
+  r.status === 200, `status ${r.status} ${JSON.stringify(r.body).slice(0, 110)}`);
+d = (await getDeal(J.L, J.dealId)).body;
+check('21. new deal recognised 25% of one month (200,000) - the version in force at ITS signing',
+  d.financials.commissionRateBpSnapshot === 2500 && d.financials.commissionRecognised === '200000',
+  `bp ${d.financials.commissionRateBpSnapshot} commission ${d.financials.commissionRecognised}`);
+r = await action(J.T, J.dealId, 'confirm-move-in', {});
+r = await action(J.L, J.dealId, 'confirm-move-in-landlord', {});
+r = await action(admin, J.dealId, 'settle');
+check('21. new deal settles: landlord receives advance − new commission (1,400,000)',
+  r.status === 200 && (await getDeal(J.L, J.dealId)).body.financials.releasedToLandlord === '1400000',
+  `status ${r.status} released ${(await getDeal(J.L, J.dealId)).body.financials.releasedToLandlord}`);
+const afterRateChange = (await getDeal(A.L, A.dealId)).body;
+check('21. HISTORICAL INTEGRITY: the live-rate change did not re-price the settled 2000 bp deal',
+  afterRateChange.financials.commissionRecognised === '160000' && afterRateChange.financials.releasedToLandlord === '1940000',
+  `commission ${afterRateChange.financials.commissionRecognised} released ${afterRateChange.financials.releasedToLandlord}`);
+r = await admin('GET', '/ops/config');
+const rateHistory = r.body?.rates ?? [];
+check('21. version history keeps BOTH rates, newest first (append-only, effective-dated)',
+  r.status === 200 && rateHistory[0]?.rateBpOfMonth === 2500 && rateHistory.some((v) => v.rateBpOfMonth === 2000),
+  JSON.stringify(rateHistory.map((v) => v.rateBpOfMonth)));
 
 // ── summary ──────────────────────────────────────────────────────────────────
 console.log(`\n══════════════════════════════════════════════════`);

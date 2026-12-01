@@ -70,7 +70,7 @@ check('socket server reachable via the application client (released)', true);
 // ── 3. synthetic db-export file (format-exact, clearly labelled) ─────────
 const rows = [];
 const push = (table, row) => rows.push({ table, row });
-push('commission_rate_version', { id: 'drill-crv-1', rate_bp_of_month: 10000, effective_from: T, created_by_party_id: 'drill-party-owner', note: 'DRILL: canonical rate (synthetic)', created_at: T });
+push('commission_rate_version', { id: 'drill-crv-1', rate_bp_of_month: 2000, effective_from: T, created_by_party_id: 'drill-party-owner', note: 'DRILL: canonical rate, 20% policy default (synthetic)', created_at: T });
 push('party', { id: 'drill-party-owner', display_name: 'DRILL Owner (synthetic machinery row)', primary_phone: '+256999000001', email: null, status: 'active', created_at: T, updated_at: T });
 push('party', { id: 'drill-party-landlord', display_name: 'DRILL Landlord (synthetic machinery row)', primary_phone: '+256999000002', email: null, status: 'active', created_at: T, updated_at: T });
 push('user_account', { id: 'drill-account-1', party_id: 'drill-party-landlord', auth_role: 'lister', last_login_at: null, created_at: T });

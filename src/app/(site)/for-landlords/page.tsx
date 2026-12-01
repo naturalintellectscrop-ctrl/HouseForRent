@@ -28,9 +28,11 @@ interface CommissionRate {
 /**
  * Describes the rate in the way a landlord would say it out loud.
  *
- * 10000 basis points of one month is exactly one month's rent, which is how
- * this is actually quoted in Kampala; anything else is stated as a
- * percentage rather than forced into a phrase that would be wrong.
+ * The owner-approved policy (2026-12) is 2000 bp = 20% of one month's rent,
+ * which is how this is actually quoted in Kampala; the branch below handles
+ * any rate the version table may hold - including the 10000 bp ("one
+ * month's rent") snapshots frozen into agreements signed before the policy
+ * change - rather than forced into a phrase that would be wrong.
  */
 function describeRate(bp: number): string {
   if (bp === 10000) return "one month's rent";
