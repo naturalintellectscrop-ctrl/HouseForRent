@@ -4,6 +4,8 @@
 **Scope:** final commission-policy update (20%), final roommate validation, demo-environment verification, production build, migration review, and demonstration plan for tomorrow's MIIC prototype presentation.
 
 > **Update (Round 75, 2026-12-02):** the push to `origin/main` was **EXECUTED** with the owner-supplied token — production now deploys `3110264` (Vercel auto-deploy verified live). Post-deploy probes: `/`, `/properties`, `/login`, `/how-it-works` → 200; `/roommates` → 200 with the honest degraded message (production migration still unapplied — B-2); `/for-landlords` still renders the production rate row ("one month's rent") until the owner appends the 2000 bp version (B-3). §1, §2, §11, §12 and §13 below are updated where this round changes them. **The token transited chat — rotate it now (P0-3).**
+>
+> **Update (Round 76, 2026-12-02):** the sandbox demo environment was made fully reproducible. The old sandbox's `/tmp` wipe destroyed the rig dataset; it has been REBUILT from scratch through the real APIs by the new committed script `scripts/rebuild-demo-dataset.mjs` — **32/32 checks ALL PASS** on a fresh rig (accounts, officer, 2000 bp version via the real admin console API, Grace's offering post with 5 realistic photographs in `scripts/demo-assets/`, the seeking post, the report→resolve→remove moderation triangle with three decisions, and the enquiry thread with the owner's reply). All five journeys re-verified in the browser incl. mobile viewport. The documented 2-minute recovery (`restart-dev.sh`) had a real bug — its kill pattern never matched the dev server's actual process title (`next-server`), so the old server silently survived with stale in-memory rate-limit buckets while the new one died on the port; fixed with port-freshness aborts and an explicit `RESET_DEMO=1` data-wipe mode.
 
 Status vocabulary: **PASS / FAIL / BLOCKED / NOT IMPLEMENTED / NOT APPLICABLE**, plus the repo's standing **[Verified in source code] / [Verified by automated test] / [Verified in browser]** evidence labels. "An HTTP 200 is not proof of a journey" — every PASS below cites what was actually executed.
 
@@ -41,7 +43,17 @@ Full details in the **git-ignored** `.env.demo-handover.md` (never committed). P
 
 Setup: `bash scripts/restart-dev.sh` → wait for "HTTP 200" → sign in at `/login`. The rig carries: Grace's published offering post (5 realistic photographs, 1 enquiry thread with reply), one published seeking post, one removed post with a resolved report, and a 3-decision moderation trail. Demo commission rate: 2000 bp (appended through the real admin console API). Demo data contains **no real users' private information** — all accounts/phones are rig fixtures; enquiries expose display names only (asserted by the automated suite).
 
-Known reproduction gap (honest): `scripts/seed-demo.mjs` cannot yet rebuild this dataset from scratch in one command — a documented pre-existing defect (its password hashing predates the bcrypt verifier; this round also fixed its stale `rateBp` field name to `rateBpOfMonth`). The current rig dataset is preserved and restartable; a one-command seed remains future work.
+**Full reproducibility (Round 76, proven 32/32 today):** the exact dataset above can be rebuilt from scratch on a wiped rig:
+
+```bash
+RESET_DEMO=1 bash scripts/restart-dev.sh                     # fresh rig, fresh app
+OWNER_PASSWORD='MiicDemo!2026' OWNER_NAME='Roommate Suite Admin' OWNER_PHONE='+256700100030' \
+  DATABASE_URL='postgresql://dev:dev@127.0.0.1:5522/postgres?pgbouncer=true&connection_limit=1&pool_timeout=60' \
+  bun scripts/provision-platform-owner.mjs
+bun scripts/rebuild-demo-dataset.mjs                         # 32/32 ALL PASS
+```
+
+The rebuild walks the REAL APIs only (register → post → 5 photos from `scripts/demo-assets/` → submit → admin decisions → report → interest → reply), so the rebuilt state is indistinguishable from one built by hand. Known reproduction gap narrowed (honest): `scripts/seed-demo.mjs` remains broken as documented; `scripts/rebuild-demo-dataset.mjs` is the working one-path rebuild.
 
 ## 4. Roommate workflow results (final validation, both post types)
 
@@ -135,7 +147,7 @@ Automated proof: `scripts/roommate-journey-tests.mjs` **114/114 ALL PASS** (re-r
 
 1. **Production now runs `3110264` (Round 75 push, deploy verified live)** — the roommate CODE is live, but the production migration `20261112120000` is still unapplied, so roommate data surfaces stay degraded on production (public `/roommates`: honest "could not be loaded" message, verified by probe; signed-in portal roommate pages and direct post-detail URLs error until migration). Production's `commission_rate_version` still holds the pre-policy 10000 bp row — verified live post-deploy (`/for-landlords` renders "one month's rent"); new deals there would sign at 10000 bp until the owner appends a 2000 bp version via `/ops/config` (append-only; historical row untouched). **These two owner actions (§12 B-2, B-3) are the remaining production steps before any real deal or a production-based demo.**
 2. The commission policy's **formal effective date** was not provided — documented as pending confirmation everywhere (bootstrap stamps its own creation moment rather than backdating).
-3. One-command demo seeding is broken (`scripts/seed-demo.mjs`) — pre-existing; field name fixed this round, scrypt/bcrypt mismatch remains (documented).
+3. One-command demo seeding: `scripts/seed-demo.mjs` remains broken (pre-existing); **superseded in practice by `scripts/rebuild-demo-dataset.mjs` (Round 76, 32/32 ALL PASS through real APIs)** — the dataset is now reproducible from a wiped rig in one path.
 4. Live payments/payouts: unchanged and still gated — sandbox/mock PSP only; payout dispatch intentionally unwired; **no claim is made that live payment flows have been exercised at the 20% rate** — the rate is config and the money rails are proven in mock rehearsal only.
 5. Historical documents: `FINANCIAL_AUDIT.md` and older worklog rounds keep their original "10%"/"800,000" wording as point-in-time history, reconciled by a dated supersession note (not rewritten).
 6. The durable rate-limit table and KYC migrations remain unapplied DRAFTs on production (pre-existing, owner-gated, fail-open/verified-degraded respectively).
@@ -148,7 +160,7 @@ Automated proof: `scripts/roommate-journey-tests.mjs` **114/114 ALL PASS** (re-r
 | B-1 | **RESOLVED (Round 75, 2026-12-02).** Owner supplied a fresh token; fast-forward push `ad93c96..3110264` executed with the instructed identity; Vercel auto-deploy verified live by route probes | Production now serves the roommate code (observed behavior under B-2) | **Rotate the chat-supplied token now (P0-3) — it transited chat, again.** |
 | B-2 | **Production migration `20261112120000` unapplied** — the push landed first (owner instruction, Round 75) | **Observed post-deploy (better than the predicted 500s):** `/roommates` → 200 with the honest "could not be loaded" empty state (graceful catch); platform nav badges degrade to plain labels (try/catch → null); `/`, `/properties`, `/login`, `/how-it-works`, `/for-landlords` all 200. Remaining rough edges until migration: signed-in portal roommate pages and direct post-detail URLs error | **Now the single remaining production step:** apply through the documented rails (§10; isolated-DB-verified, purely additive). Needs explicit authorization + production credentials (verified absent in this sandbox this round). Until applied, demo from the sandbox rig (fully verified) |
 | B-3 | **Production commission version row** (verified live post-deploy: `/for-landlords` renders "one month's rent") | New real deals on production would sign at the pre-policy 10000 bp | Append 2000 bp via the admin console (`/ops/config`) before the first signed deal — two-minute admin action, proven today on the rig. |
-| B-4 | Sandbox preview is ephemeral | If the demo must run from this sandbox, the session must stay alive | Prefer the production path (B-1/B-2); fallback is this sandbox's Preview Panel with `scripts/restart-dev.sh` as the 2-minute recovery. |
+| B-4 | Sandbox preview is ephemeral | If the demo must run from this sandbox, the session must stay alive | Prefer the production path (B-2/B-3); fallback is this sandbox's Preview Panel — and since Round 76 a wiped sandbox is fully restorable: `RESET_DEMO=1 bash scripts/restart-dev.sh` → provision → `scripts/rebuild-demo-dataset.mjs` (32/32) ≈ 3 minutes. `restart-dev.sh`'s stale-server kill bug is fixed (Round 76). |
 
 Nothing else observed today blocks the presentation: all five MIIC journeys, both post types, moderation, reports, and the 20% commission display are working and re-verified. On production, only B-2/B-3 remain — and B-1's resolution (Round 75) means the deployed code is the verified Round-74 build (production build exit 0, 87 routes).
 
