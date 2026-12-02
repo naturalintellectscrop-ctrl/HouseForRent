@@ -4,7 +4,6 @@ import { isSignedIn, currentRole, homeFor } from '@/lib/session';
 
 const NAV = [
   { href: '/properties', label: 'Find a home' },
-  { href: '/roommates', label: 'Need a roommate' },
   { href: '/for-landlords', label: 'For landlords' },
   { href: '/how-it-works', label: 'How it works' },
   { href: '/about', label: 'About' },
@@ -46,6 +45,9 @@ export async function SiteHeader() {
         <div className="site-actions site-actions-desktop">
           {signedIn ? (
             <>
+              <Link href="/roommates" className="btn btn-outline-green btn-sm">
+                Need a Roommate
+              </Link>
               <Link href={home} className="btn btn-ghost btn-sm">
                 <Icon.user size={16} />
                 My account
@@ -60,6 +62,9 @@ export async function SiteHeader() {
             <>
               <Link href="/login" className="btn btn-ghost btn-sm">
                 Sign in
+              </Link>
+              <Link href="/roommates" className="btn btn-outline-green btn-sm">
+                Need a Roommate
               </Link>
               <Link href="/register" className="btn btn-primary btn-sm">
                 Create an account
@@ -78,6 +83,12 @@ export async function SiteHeader() {
                 {item.label}
               </Link>
             ))}
+            {signedIn ? (
+              <>
+                {/* Signed-in: the roommate entry stays in the link list. */}
+                <Link href="/roommates">Need a Roommate</Link>
+              </>
+            ) : null}
             <hr />
             {signedIn ? (
               <>
@@ -91,6 +102,9 @@ export async function SiteHeader() {
             ) : (
               <>
                 <Link href="/login">Sign in</Link>
+                <Link href="/roommates" className="btn btn-outline-green btn-block">
+                  Need a Roommate
+                </Link>
                 <Link href="/register" className="btn btn-primary btn-block">
                   Create an account
                 </Link>

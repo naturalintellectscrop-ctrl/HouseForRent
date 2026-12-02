@@ -417,6 +417,24 @@ span.stack-lg {
   background: var(--bg-soft);
 }
 
+/*
+ * Green outline CTA: transparent body, green border, green label - the
+ * roommate entry point sits beside the solid "Create an account" action
+ * without competing with it for attention. The hover fills with a faint
+ * tint of the same hue; the border and text deepen one step (#116a47,
+ * the same lighter step btn-primary uses).
+ */
+.btn-outline-green {
+  background: transparent;
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.btn-outline-green:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: #116a47;
+  color: #116a47;
+}
+
 .btn-danger {
   background: var(--danger-bg);
   color: var(--danger);
